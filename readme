@@ -1,0 +1,189 @@
+# TP8 – Gestion des tâches (Job Control) dans un Shell POSIX
+
+## Objectif
+
+L'objectif de ce TP est d'étendre le shell développé lors du TP précédent afin d'ajouter la gestion des tâches (*job control*). Cette fonctionnalité permet de :
+
+* Suivre les tâches exécutées en arrière-plan.
+* Afficher leur état d'exécution.
+* Suspendre et reprendre leur exécution.
+* Basculer une tâche entre l'avant-plan (*foreground*) et l'arrière-plan (*background*).
+
+## Fonctionnalités implémentées
+
+### 1. Commande intégrée `jobs`
+
+La commande `jobs` affiche toutes les tâches actuellement connues du shell avec :
+
+* leur identifiant (`%n`) ;
+* leur état :
+
+  * **Running** : au moins un processus est en cours d'exécution ;
+  * **Stopped** : tous les processus sont arrêtés mais non terminés ;
+  * **Terminated** : tous les processus sont terminés.
+
+Exemple :
+
+```bash
+$ sleep 100 &
+$ jobs
+[%1] Running -- sleep 100
+```
+
+La liste des tâches est maintenue à jour grâce à la structure `JobList` fournie dans `joblist.[ch]`.
+
+---
+
+### 2. Détection du mode interactif
+
+Le shell vérifie au démarrage si son entrée standard est un terminal grâce à :
+
+```c
+isatty(STDIN_FILENO)
+```
+
+Deux modes sont distingués :
+
+#### Mode interactif
+
+* Ignore les signaux :
+
+  * `SIGINT`
+  * `SIGQUIT`
+  * `SIGTSTP`
+  * `SIGTTIN`
+  * `SIGTTOU`
+* Place le shell dans son propre groupe de processus.
+* Récupère le contrôle du terminal avec `tcsetpgrp()`.
+* Chaque tâche est exécutée dans son propre groupe de processus.
+
+#### Mode batch
+
+* Les signaux conservent leur comportement normal.
+* Tous les processus restent dans le même groupe que le shell.
+
+---
+
+### 3. Gestion des groupes de processus
+
+En mode interactif :
+
+* Chaque pipeline correspond à un groupe de processus.
+* Le premier processus du pipeline devient généralement leader du groupe.
+* `setpgid()` est appelé à la fois dans le parent et dans l'enfant afin d'éviter les conditions de course après un `fork()`.
+
+Les processus enfants restaurent les comportements par défaut des signaux avant l'appel à `exec()`.
+
+---
+
+### 4. Commande intégrée `fg`
+
+La commande `fg` permet de placer une tâche en avant-plan.
+
+Syntaxe :
+
+```bash
+fg
+fg %n
+```
+
+Fonctionnement :
+
+* Recherche la tâche demandée.
+* Place son groupe de processus au premier plan du terminal.
+* Envoie systématiquement un signal `SIGCONT`.
+* Attend la terminaison ou la suspension de la tâche.
+* Rend ensuite le contrôle du terminal au shell.
+
+Exemple :
+
+```bash
+$ sleep 100
+Ctrl+Z
+$ fg
+```
+
+---
+
+### 5. Commande intégrée `bg`
+
+La commande `bg` reprend une tâche en arrière-plan.
+
+Syntaxe :
+
+```bash
+bg
+bg %n
+```
+
+Fonctionnement :
+
+* Recherche la tâche ciblée.
+* Envoie `SIGCONT` au groupe de processus.
+* Ne récupère pas le contrôle du terminal.
+* Ne bloque pas le shell.
+
+Exemple :
+
+```bash
+$ sleep 100
+Ctrl+Z
+$ bg
+```
+
+---
+
+## Appels système utilisés
+
+| Fonction      | Rôle                                 |
+| ------------- | ------------------------------------ |
+| `fork()`      | Création des processus               |
+| `execvp()`    | Exécution des commandes              |
+| `waitpid()`   | Surveillance des processus           |
+| `signal()`    | Gestion des signaux                  |
+| `kill()`      | Envoi de signaux                     |
+| `setpgid()`   | Création des groupes de processus    |
+| `tcsetpgrp()` | Changement du groupe au premier plan |
+| `getsid()`    | Vérification de la session           |
+| `isatty()`    | Détection du mode interactif         |
+
+---
+
+## Tests réalisés
+
+Les tests du script fourni ont été exécutés afin de vérifier :
+
+* l'affichage correct des tâches via `jobs` ;
+* la détection des tâches suspendues ;
+* le fonctionnement de `fg` ;
+* le fonctionnement de `bg` ;
+* la gestion correcte des groupes de processus ;
+* la compatibilité avec les shells POSIX de référence (`bash`, `dash`, `zsh`, etc.).
+
+---
+
+## Compilation
+
+```bash
+make
+```
+
+## Exécution
+
+Mode interactif :
+
+```bash
+./mysh
+```
+
+Mode batch :
+
+```bash
+./mysh < script.sh
+```
+
+---
+
+## Conclusion
+
+Ce TP introduit les mécanismes fondamentaux de gestion des tâches utilisés par les shells Unix modernes. L'implémentation repose principalement sur les groupes de processus, les signaux et le contrôle du terminal, permettant ainsi de reproduire le comportement classique des commandes `jobs`, `fg` et `bg`.
